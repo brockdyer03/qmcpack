@@ -91,6 +91,7 @@ set(TRIALWF_SRC
     test_example_he.cpp
     test_lattice_gaussian.cpp
     test_twf_fastderiv_raii.cpp
+    test_twf_fastderiv.cpp
     test_TWFGrads.cpp)
 if(ENABLE_DEEPQMC_INFERENCE)
   set(TRIALWF_SRC ${TRIALWF_SRC} test_deepqmc_wfc.cpp)
@@ -104,6 +105,7 @@ set(SPOSET_SRC
     test_einset_LiH.cpp
     test_einset_spinor.cpp
     test_spline_applyrotation.cpp
+    test_spline_coefficient_staging.cpp
     test_CompositeSPOSet.cpp
     test_hybridrep.cpp
     test_pw.cpp
