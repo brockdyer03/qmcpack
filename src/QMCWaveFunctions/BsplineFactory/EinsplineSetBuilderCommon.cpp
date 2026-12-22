@@ -22,6 +22,7 @@
  * -
 */
 #include "EinsplineSetBuilder.h"
+#include "Utilities/ModernStringUtils.hpp"
 #include <array>
 #include <string_view>
 #include "OhmmsData/AttributeSet.h"
@@ -420,14 +421,9 @@ void EinsplineSetBuilder::AnalyzeTwists2(const int twist_num_inp, const TinyVect
 
       if (twist_num < 0)
       {
-        std::array<char, 1000> buf;
-        int length = std::
-            snprintf(buf.data(), buf.size(),
-                     "AnalyzeTwists2. Input twist [ %9.5f %9.5f %9.5f] not found in the list of super twists above.\n",
-                     twist[0], twist[1], twist[2]);
-        if (length < 0)
-          throw std::runtime_error("Error generating error message");
-        throw UniformCommunicateError(buf.data());
+        throw UniformCommunicateError(formatString("AnalyzeTwists2. Input twist [ %9.5f %9.5f %9.5f] not found in the "
+                                                   "list of super twists above.\n",
+                                                   twist[0], twist[1], twist[2]));
       }
       return twist_num;
     };
@@ -625,7 +621,7 @@ void EinsplineSetBuilder::OccupyBands(int spin, int sortBands, int numOrbs, bool
            "calculations. "
         << "If this is your intent, please replace 'spindataset=1' with 'spindataset=0' in the input file."
         << std::endl;
-    myComm.barrier_and_abort(msg.str());
+    throw UniformCommunicateError(msg.str());
   }
 
   std::string exception_msg;
@@ -642,7 +638,10 @@ void EinsplineSetBuilder::OccupyBands(int spin, int sortBands, int numOrbs, bool
 
   myComm.bcast(NumDistinctOrbitals);
   if (NumDistinctOrbitals == 0)
-    myComm.barrier_and_abort(exception_msg);
+  {
+    myComm.bcast(exception_msg);
+    throw UniformCommunicateError(exception_msg);
+  }
 
   bcastBandInfoSet(*FullBands[spin]);
 }

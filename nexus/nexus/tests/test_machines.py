@@ -1,23 +1,35 @@
-import pytest
-from . import NexusTestOrder
-pytestmark = pytest.mark.order(NexusTestOrder.MACHINES)
-
-
 import os
-from random import randint
+import time
 from copy import deepcopy
-from . import isolate_nexus_core
+from random import randint
+
+import pytest
+
 from .. import testing
-from ..testing import object_eq,object_diff
+from ..developer import obj, to_obj
+from ..machines import (
+    Job,
+    Machine,
+    Options,
+    Supercomputer,
+    Theta,
+    Workstation,
+    get_cpu_cores,
+    job,
+    job_defaults,
+    job_defaults_assign,
+    job_defaults_nonassign,
+)
+from ..testing import object_diff, object_eq
 from ..utilities import path_string
+from . import NexusTestOrder, isolate_nexus_core
+
+pytestmark = pytest.mark.order(NexusTestOrder.MACHINES)
 
 all_machines = []
 machines_data = dict()
 
-
 def get_machine_data():
-    from ..developer import obj
-    from ..machines import Machine,Workstation,Supercomputer
     if len(machines_data)==0:
         workstations   = obj()
         supercomputers = obj()
@@ -41,7 +53,6 @@ def get_machine_data():
 
 
 def get_all_machines():
-    from ..machines import Machine
     if len(all_machines)==0:
         for m in Machine.machines.values():
             all_machines.append(m)
@@ -59,7 +70,6 @@ def get_supercomputers():
 
 
 def test_get_cpu_cores():
-    from ..machines import get_cpu_cores
     assert(isinstance(get_cpu_cores(), int))
     assert(get_cpu_cores() >= 0)
     assert(get_cpu_cores() <= os.cpu_count())
@@ -68,9 +78,6 @@ def test_get_cpu_cores():
 
 
 def test_options():
-    from ..developer import obj, to_obj
-    from ..machines import Options
-
     # empty init
     o = Options()
     assert(len(o)==0)
@@ -107,11 +114,6 @@ def test_options():
 
 
 def test_job_init():
-    from ..developer import obj
-    from ..machines import Job,job
-    from ..machines import job_defaults
-    from ..machines import job_defaults_assign,job_defaults_nonassign
-
     jda  = set(job_defaults_assign.keys())
     jdna = set(job_defaults_nonassign.keys())
     jd   = set(job_defaults.keys())
@@ -144,9 +146,6 @@ def test_job_init():
 
 
 def test_job_time():
-    from ..developer import obj
-    from ..machines import job,Job
-
     def check_time(j,d,h,m,s,td,th,tm,ts):
         t = obj(days=d,hours=h,minutes=m,seconds=s)
         assert(object_eq(j.get_time(),t))
@@ -204,8 +203,6 @@ def test_job_time():
 
 
 def test_job_set_id():
-    from ..machines import job
-
     j1 = job(skip_machine=True)
     j2 = job(skip_machine=True)
 
@@ -220,8 +217,6 @@ def test_job_set_id():
 
 
 def test_job_get_machine():
-    from ..machines import job
-
     machines = get_all_machines()
     for m in machines:
         j = job(machine=m.name,skip_machine=True)
@@ -236,8 +231,6 @@ def first(d):
     return d[min(d.keys())]
 
 def test_job_set_environment():
-    from ..machines import job
-
     workstations,supercomputers = get_machine_data()
 
     machines = []
@@ -255,8 +248,6 @@ def test_job_set_environment():
 
 
 def test_job_clone():
-    from ..machines import job
-
     j1 = job(skip_machine=True)
     j1.set_id()
 
@@ -271,8 +262,6 @@ def test_job_clone():
 
 
 def test_job_serial_clone():
-    from ..machines import job
-
     j1 = job(skip_machine=True)
     assert(not j1.serial)
 
@@ -289,8 +278,46 @@ def test_job_serial_clone():
 
 
 
+@pytest.mark.parametrize('threads',[1,4])
+@pytest.mark.parametrize('serial_clone',[False,True])
+def test_eldorado_serial_job(threads,serial_clone):
+    serial_job = job(
+        machine = 'eldorado',
+        serial = not serial_clone,
+        account = 'test',
+        app_command = 'python3 scf.py',
+        nodes = 2,
+        threads = threads,
+        )
+    if serial_clone:
+        assert(serial_job.processes==8)
+        serial_job = serial_job.serial_clone()
+
+    assert(serial_job.serial)
+    assert(serial_job.nodes==1)
+    assert(serial_job.processes_per_node==1)
+    assert(serial_job.processes==1)
+    assert(serial_job.run_command()=='python3 scf.py')
+
+
+@pytest.mark.parametrize('processes_per_node',[None,2])
+def test_eldorado_parallel_job(processes_per_node):
+    parallel_job = job(
+        machine = 'eldorado',
+        account = 'test',
+        app_command = 'test.x',
+        nodes = 2,
+        processes_per_node = processes_per_node,
+        )
+    expected_processes_per_node = 4 if processes_per_node is None else processes_per_node
+    expected_processes = 2*expected_processes_per_node
+    assert(parallel_job.processes_per_node==expected_processes_per_node)
+    assert(parallel_job.processes==expected_processes)
+    assert(parallel_job.run_command()==f'flux run -N 2 -n {expected_processes} -x test.x')
+
+
+
 def test_machine_virtuals():
-    from ..machines import Machine
     arg0 = None
     arg1 = None
     with pytest.raises(
@@ -328,8 +355,6 @@ def test_machine_virtuals():
 
 
 def test_machine_list():
-    from ..machines import Machine
-
     assert(len(Machine.machines)>0)
     for m in Machine.machines.values():
         assert(isinstance(m,Machine))
@@ -343,7 +368,6 @@ def test_machine_list():
 
 
 def test_machine_add():
-    from ..machines import Machine
     mtest = first(Machine.machines)
     assert(isinstance(mtest,Machine))
     with pytest.raises(
@@ -362,7 +386,6 @@ def test_machine_add():
 
 
 def test_machine_get():
-    from ..machines import Machine
     mtest = first(Machine.machines)
     assert(isinstance(mtest,Machine))
 
@@ -385,7 +408,6 @@ def test_machine_get():
 
 
 def test_machine_instantiation():
-    from ..machines import Machine
     # test guards against empty/invalid instantiation
     with pytest.raises(
         TypeError,
@@ -423,9 +445,6 @@ def test_machine_instantiation():
 
 
 def test_workstation_init():
-    from ..developer import obj, to_obj
-    from ..machines import Workstation
-
     ws = Workstation('wsi',16,'mpirun')
 
     refws = obj(
@@ -457,7 +476,6 @@ def init_job(j,
              identifier = 'job_ident',
              directory  = './',
              ):
-    import os
     identifier = identifier
     directory  = path_string(directory)
     j.set_id()
@@ -477,10 +495,6 @@ def init_job(j,
 
 @isolate_nexus_core
 def test_workstation_scheduling(tmp_path):
-    import time
-    from ..machines import Workstation
-    from ..machines import job,Job
-
     # create workstation for testing
     ws = Workstation('wss',16,'mpirun')
 
@@ -559,9 +573,6 @@ def test_workstation_scheduling(tmp_path):
 
 @isolate_nexus_core
 def test_workstation_requeue(tmp_path):
-    import time
-    from ..machines import Workstation, job, Job
-
     ws = Workstation('ws_requeue',16,'mpirun')
     j = job(machine=ws.name,serial=True)
     init_job(j,directory=tmp_path)
@@ -605,9 +616,6 @@ def test_workstation_requeue(tmp_path):
 
 
 def test_supercomputer_init():
-    from ..developer import obj, to_obj
-    from ..machines import Theta, Machine
-
     class ThetaInit(Theta):
         name = 'theta_init'
     #end class ThetaInit
@@ -652,12 +660,6 @@ def test_supercomputer_init():
 
 @isolate_nexus_core
 def test_supercomputer_scheduling(tmp_path):
-    import os
-    import time
-    from ..developer import obj, to_obj
-    from ..machines import Theta, Machine
-    from ..machines import job,Job
-
     # create supercomputer for testing
     class ThetaSched(Theta):
         name = 'theta_sched'
@@ -786,9 +788,6 @@ def select_random(d):
     return d[randint(0,len(d)-1)]
 
 def test_process_job():
-    from ..developer import obj
-    from ..machines import Machine,Job
-
     nw  = 5
     nwj = 5
     nsj = 5
@@ -979,9 +978,6 @@ def test_process_job():
 
 
 def test_job_run_command():
-    from ..developer import obj
-    from ..machines import Machine,Job
-
     _workstations,supercomputers = get_machine_data()
 
     allow_warn = Machine.allow_warnings
@@ -1308,9 +1304,9 @@ def test_job_run_command():
         ('frontier'       , 'n1'            ) : 'srun -N 1 -c 1 --cpu-bind=threads -n 56 --threads-per-core=1 test.x',
         ('frontier'       , 'n1_p1'         ) : 'srun -N 1 -c 1 --cpu-bind=threads -n 1 --threads-per-core=1 test.x',
         ('frontier'       , 'n2'            ) : 'srun -N 2 -c 1 --cpu-bind=threads -n 112 --threads-per-core=1 test.x',
-        ('frontier'       , 'n2_t2'         ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 56 --threads-per-core=2 test.x',
-        ('frontier'       , 'n2_t2_e'       ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 56 --threads-per-core=2 test.x',
-        ('frontier'       , 'n2_t2_p2'      ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 4 --threads-per-core=2 test.x',
+        ('frontier'       , 'n2_t2'         ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 56 --threads-per-core=1 test.x',
+        ('frontier'       , 'n2_t2_e'       ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 56 --threads-per-core=1 test.x',
+        ('frontier'       , 'n2_t2_p2'      ) : 'srun -N 2 -c 2 --cpu-bind=threads -n 4 --threads-per-core=1 test.x',
         ('aurora'         , 'n1'            ) : 'mpiexec --cpu-bind depth --depth=1 -n 102 --ppn 102 --env OMP_NUM_THREADS=1 --env OMP_PLACES=cores test.x',
         ('aurora'         , 'n1_p1'         ) : 'mpiexec --cpu-bind depth --depth=1 -n 1 --ppn 1 --env OMP_NUM_THREADS=1 --env OMP_PLACES=cores test.x',
         ('aurora'         , 'n2'            ) : 'mpiexec --cpu-bind depth --depth=1 -n 204 --ppn 102 --env OMP_NUM_THREADS=1 --env OMP_PLACES=cores test.x',
@@ -1323,6 +1319,12 @@ def test_job_run_command():
         ('leonardo'       , 'n2_t2'         ) : 'srun -N 2 -c 2 --cpu-bind=cores -n 32 test.x',
         ('leonardo'       , 'n2_t2_e'       ) : 'srun -N 2 -c 2 --cpu-bind=cores -n 32 test.x',
         ('leonardo'       , 'n2_t2_p2'      ) : 'srun -N 2 -c 2 --cpu-bind=cores -n 4 test.x',
+        ('eldorado'       , 'n1'            ) : 'flux run -N 1 -n 4 -x test.x',
+        ('eldorado'       , 'n1_p1'         ) : 'flux run -N 1 -n 1 -x test.x',
+        ('eldorado'       , 'n2'            ) : 'flux run -N 2 -n 8 -x test.x',
+        ('eldorado'       , 'n2_t2'         ) : 'flux run -N 2 -n 8 -x test.x',
+        ('eldorado'       , 'n2_t2_e'       ) : 'flux run -N 2 -n 8 -x test.x',
+        ('eldorado'       , 'n2_t2_p2'      ) : 'flux run -N 2 -n 4 -x test.x',
         })
 
 
@@ -1422,6 +1424,20 @@ def test_job_run_command():
         rc  = job.run_command()
         rc1 = job1.run_command()
         rc2 = job2.run_command()
+        if m.app_launcher=='flux run':
+            for split_job in (job,job1,job2):
+                if name=='eldorado':
+                    reference = f'flux run -N {split_job.nodes} -n {4*split_job.nodes} -x test.x'
+                else:
+                    reference = (
+                        f'flux run -N {split_job.nodes} -c {m.cores_per_node} '
+                        f'-n {split_job.nodes} -x test.x'
+                        )
+                #end if
+                assert(job_commands_equal(split_job.run_command(),reference))
+            #end for
+            continue
+        #end if
         ns  = f' {job.nodes} '
         ns1 = f' {job1.nodes} '
         ns2 = f' {job2.nodes} '
@@ -1452,15 +1468,23 @@ def test_job_run_command():
 
 
 def test_write_job():
-    from ..developer import obj
-    from ..machines import Machine,job
-
     supercomputers = get_supercomputers()
 
     allow_warn = Machine.allow_warnings
     Machine.allow_warnings = False
 
     job_write_ref = dict(
+        eldorado = '''#!/bin/bash
+#FLUX: --job-name=jobname
+#FLUX: -N 2
+#FLUX: -t 23400s
+#FLUX: --output=test.out
+#FLUX: --error=test.err
+#FLUX: --bank=ABC123
+
+export ENV_VAR=1
+export OMP_NUM_THREADS=1
+flux run -N 2 -n 8 -x test.x''',
         amber = '''#!/bin/bash
 #SBATCH -p batch
 #SBATCH --job-name jobname
@@ -2185,11 +2209,13 @@ srun test.x''',
 #SBATCH -A ABC123
 #SBATCH -p batch
 #SBATCH -J jobname
-#SBATCH -t 06:30
+#SBATCH -t 00:30:00
 #SBATCH -N 2
 #SBATCH -S 8
+#SBATCH --threads-per-core=1
 #SBATCH -o jobname.out
 #SBATCH -e jobname.err
+#SBATCH -q debug
 
 export ENV_VAR=1
 export OMP_NUM_THREADS=1
@@ -2288,6 +2314,9 @@ srun -N 2 -n 64 test.x
         ji = deepcopy(job_inputs)
         if name=='summit': # exceptional treatment for summit nodes
             ji.gpus = 6
+        if name=='frontier': # test a 30 minute debug job on frontier
+            ji.hours = 0
+            ji.qos = 'debug'
         if name=='flight':
             ji.reservation='test_reservation_name'
         #end if

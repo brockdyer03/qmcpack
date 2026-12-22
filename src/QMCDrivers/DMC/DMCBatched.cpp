@@ -403,24 +403,16 @@ void DMCBatched::process(xmlNodePtr node)
   ScopedTimer local_timer(timers_.startup_timer);
   print_mem("DMCBatched before initialization", app_log());
 
-  try
-  {
-    QMCDriverNew::AdjustedWalkerCounts awc =
-        adjustGlobalWalkerCount(myComm, walker_configs_ref_.getActiveWalkers(), qmcdriver_input_.get_total_walkers(),
-                                qmcdriver_input_.get_walkers_per_rank(), dmcdriver_input_.get_reserve(),
-                                determineNumCrowds(qmcdriver_input_.get_num_crowds(), rngs_.size()));
+  QMCDriverNew::AdjustedWalkerCounts awc =
+      adjustGlobalWalkerCount(myComm, walker_configs_ref_.getActiveWalkers(), qmcdriver_input_.get_total_walkers(),
+                              qmcdriver_input_.get_walkers_per_rank(), dmcdriver_input_.get_reserve(),
+                              determineNumCrowds(qmcdriver_input_.get_num_crowds(), rngs_.size()));
 
-    steps_per_block_ =
-        determineStepsPerBlock(awc.global_walkers, qmcdriver_input_.get_requested_samples(),
-                               qmcdriver_input_.get_requested_steps(), qmcdriver_input_.get_max_blocks());
+  steps_per_block_ = determineStepsPerBlock(awc.global_walkers, qmcdriver_input_.get_requested_samples(),
+                                            qmcdriver_input_.get_requested_steps(), qmcdriver_input_.get_max_blocks());
 
-    initPopulationAndCrowds(awc);
-    createStepContexts(crowds_.size());
-  }
-  catch (const UniformCommunicateError& ue)
-  {
-    myComm.barrier_and_abort(ue.what());
-  }
+  initPopulationAndCrowds(awc);
+  createStepContexts(crowds_.size());
 
   {
     ReportEngine PRE("DMC", "resetUpdateEngines");
@@ -438,7 +430,7 @@ void DMCBatched::process(xmlNodePtr node)
     branch_engine_->put(node);
 
     walker_controller_ = std::make_unique<WalkerControl>(myComm, Random, dmcdriver_input_.get_reconfiguration());
-    walker_controller_->start();
+    walker_controller_->start(get_root_name());
     walker_controller_->put(node);
 
     std::ostringstream o;
@@ -462,7 +454,7 @@ void DMCBatched::run()
 {
   IndexType num_blocks = qmcdriver_input_.get_max_blocks();
 
-  estimator_manager_->startDriverRun();
+  estimator_manager_->startDriverRun(get_root_name());
 
   //initialize WalkerLogManager and collectors
   WalkerLogManager wlog_manager(walker_logs_input, allow_walker_logs, get_root_name(), myComm);
@@ -481,10 +473,11 @@ void DMCBatched::run()
     ScopedTimer local_timer(timers_.init_walkers_timer);
     ParallelExecutor<> section_start_task;
     auto step_contexts_refs = getContextForStepsRefs();
-    section_start_task(crowds_.size(), initialLogEvaluation, crowds_, step_contexts_refs, serializing_crowd_walkers_);
+    section_start_task(crowds_.size(), initialLogEvaluation, crowds_, step_contexts_refs, serializing_crowd_walkers_,
+                       dmcdriver_input_.get_reconfiguration());
 
     FullPrecRealType energy, variance;
-    population_.measureGlobalEnergyVariance(myComm, energy, variance);
+    population_.measureGlobalEnergyVariance(myComm, energy, variance, dmcdriver_input_.get_reconfiguration());
     // false indicates we do not support kill at node crossings.
     branch_engine_->initParam(population_, energy, variance, dmcdriver_input_.get_reconfiguration(), false);
     walker_controller_->setTrialEnergy(branch_engine_->getEtrial());

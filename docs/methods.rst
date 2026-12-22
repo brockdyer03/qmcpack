@@ -222,6 +222,10 @@ Parameters:
   +--------------------------------+--------------+-------------------------+-------------+------------------------------------------------------+
   | ``usedrift``                   | text         | yes,no                  | yes         | Use the algorithm with drift                         |
   +--------------------------------+--------------+-------------------------+-------------+------------------------------------------------------+
+  | ``drift_modifier``             | text         | UNR                     | UNR         | Drift modification scheme                            |
+  +--------------------------------+--------------+-------------------------+-------------+------------------------------------------------------+
+  | ``drift_UNR_a``                | real         | :math:`> 0`             | 1.0         | Parameter :math:`a` of the UNR drift modifier        |
+  +--------------------------------+--------------+-------------------------+-------------+------------------------------------------------------+
   | ``timestep``                   | real         | :math:`> 0`             | 0.1         | Time step for each electron move                     |
   +--------------------------------+--------------+-------------------------+-------------+------------------------------------------------------+
   | ``estimator_period``           | integer      | :math:`> 0`             | 1           | Number of steps between estimator measurements       |
@@ -284,6 +288,16 @@ Additional information:
   electron is proposed with a Gaussian distribution. The standard
   deviation is chosen as the time step input. In the drift algorithm,
   electrons are moved by Langevin dynamics.
+
+- ``drift_modifier`` Specifies the scheme used to scale the drift velocity near nodal surfaces or regions of large gradient. Currently, only ``UNR`` is supported, which implements the drift scaling algorithm of Umrigar, Nightingale, and Runge (Eq. 35 in :cite:`Umrigar1993`):
+
+  .. math::
+
+     \mathbf{d} = \frac{-1 + \sqrt{1 + 2 a \tau v^2}}{a v^2} \mathbf{v}
+
+  where :math:`\mathbf{v} = \text{Re}(\nabla \Psi_T / \Psi_T)` is the drift velocity, :math:`v = |\mathbf{v}|`, :math:`\tau` is the effective time step, and :math:`a` is controlled by ``drift_UNR_a``.
+
+- ``drift_UNR_a`` The scaling parameter :math:`a` in the ``UNR`` drift modifier (Eq. 35 in :cite:`Umrigar1993`). Default is ``1.0``.
 
 - ``timestep`` The meaning of time step depends on whether or not
   the drift is used. In general, larger time steps reduce the
@@ -356,6 +370,10 @@ Parameters:
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``usedrift``                   | text         | yes,no                  | yes         | Use the algorithm with drift                  |
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
+  | ``drift_modifier``             | text         | UNR                     | UNR         | Drift modification scheme                     |
+  +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
+  | ``drift_UNR_a``                | real         | :math:`> 0`             | 1.0         | Parameter :math:`a` of the UNR drift modifier |
+  +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``timestep``                   | real         | :math:`> 0`             | 0.1         | Time step for each electron move              |
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``samples``                    | integer      | :math:`\geq 0`          | 0           | Number of walker samples for DMC/optimization |
@@ -404,6 +422,10 @@ Additional information:
   electron is proposed with a Gaussian distribution. The standard
   deviation is chosen as the time step input. In the drift algorithm,
   electrons are moved by Langevin dynamics.
+
+- ``drift_modifier`` See details in :ref:`vmc_batch`.
+
+- ``drift_UNR_a`` See details in :ref:`vmc_batch`.
 
 - ``timestep`` The meaning of time step depends on whether or not
   the drift is used. In general, larger time steps reduce the
@@ -495,8 +517,7 @@ We are continually improving our optimizers for robustness and friendliness and 
 Because of the large variation of wavefunction types carrying distinct characteristics, using several optimizers might be needed in some cases.
 We strongly suggested reading recommendations from the experts who maintain these optimizers.
 
-The batched and legacy wavefunction optimizers use the same inputs for the optimizer settings but inherit the
-input differences between the batched and legacy VMC drivers for generating the samples used for optimization. The default batched driver
+The wavefunction optimizer uses the batched VMC driver for generating the samples used for optimization. It
 can therefore make use of crowds, batching, and supports running a large number of walkers.
 
 A typical optimization block looks like the following. It starts with method="linear" and contains three blocks of parameters.
@@ -850,6 +871,10 @@ Additional information and recommendations:
    sizes, but users can adjust them within the source code of the
    descent engine if they wish.
 
+-  The ``Random`` flavor scales each parameter's step size by a uniform
+   random number. The derivative determines the step direction unless it is
+   zero, in which case either direction is equally likely.
+
 -  The sampling effort for individual descent steps can be small
    compared that for linear method iterations as shown in the example
    input below. Something in the range of 10,000 to 30,000 seems
@@ -1162,6 +1187,10 @@ Parameters:
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
   | ``timestep``                   | real         | :math:`> 0`             | 0.1               | Time step for each electron move                |
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
+  | ``drift_modifier``             | string       | UNR                     | UNR               | Drift modification scheme                       |
+  +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
+  | ``drift_UNR_a``                | real         | :math:`> 0`             | 1.0               | Parameter :math:`a` of the UNR drift modifier   |
+  +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
   | ``estimator_period``           | integer      | :math:`> 0`             | 1                 | Number of steps between estimator measurements  |
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
   | ``nonlocalmoves``              | string       | yes, no, v0, v1, v3     | no                | Run with T-moves                                |
@@ -1174,7 +1203,7 @@ Parameters:
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
   | ``sigmaBound``                 | 10           | :math:`\geq 0`          | 10                | Parameter to cutoff large weights               |
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
-  | ``reconfiguration``            | string       | yes/pure/other          | no                | Fixed population technique                      |
+  | ``reconfiguration``            | string       | yes/no                  | no                | Fixed population stochastic comb                |
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
   | ``use_nonblocking``            | string       | yes/no                  | yes               | Using nonblocking send/recv                     |
   +--------------------------------+--------------+-------------------------+-------------------+-------------------------------------------------+
@@ -1207,7 +1236,15 @@ Parameters:
   and ``walkers_per_rank`` are provided, which is not recommended, ``total_walkers`` must be consistently set equal to
   ``walkers_per_rank`` times the number MPI ranks.
 
-- ``target_walkers`` The target population size. Population control algorithms work towards this target. Do not confuse it with the actual walker count during random walking. The default will be the number of walkers when a DMC calculation starts, namely ``total_walkers``.
+- ``target_walkers`` The target population size. Population control algorithms work towards this target. Do not confuse it with
+  the actual walker count during random walking. The default will be the number of walkers when a DMC calculation starts, namely
+  ``total_walkers``. With fixed population (``reconfiguration=yes``), ``target_walkers`` is not generally needed. It currently sets the
+  target total walker weight, not the walker count. For example, ``total_walkers=16`` and ``target_walkers=24`` maintain 16
+  walkers while steering their total weight towards 24.
+
+- ``drift_modifier`` See details in :ref:`vmc_batch`.
+
+- ``drift_UNR_a`` See details in :ref:`vmc_batch`.
 
 - ``estimator_period`` The period with which estimators are evaluated, measured in steps. If measurements have a significant correlation time, as is typical in DMC, this can reduce the computational cost of unnecessarily frequent estimator evaluations.
 
@@ -1220,6 +1257,8 @@ Parameters:
   which the instantaneous population average energy is used to update the trial
   energy and updates happen at every step. The aim is to rapidly equilibrate the population while avoiding overly large population fluctuations.
   Unlike VMC, these warmupsteps are included in the requested DMC step count.
+
+  The first DMC iteration skips load balancing of walker configurations in both fixed and variable-population DMC. This reduces the risk of a large fluctuation and significant load balancing on the first step.
 
 .. math::
 
@@ -1248,10 +1287,24 @@ where :math:`E_\text{ref}` is the :math:`E_\text{pop\_avg}` average over all the
   to population fluctuations when doing population control. Default value is 1. See the
   equation in ``warmupsteps`` for more details.
 
+- ``reconfiguration``: Set to ``yes`` to use stochastic-comb resampling with a
+  fixed total number of walkers. ``no`` (default) runs
+  variable-population DMC.
+  
+  Walker weights evolve multiplicatively using the usual DMC branching factor.
+  At each population-control step, a single uniformly offset comb with
+  :math:`N` equally spaced teeth selects descendants from the global cumulative
+  weight distribution. Every descendant receives weight :math:`W/N`, where
+  :math:`W` is the total propagated weight before resampling. As with variable population
+  algorithms, the stochastic comb will tend to split high weight walkers while removing
+  low weight walkers from the population.
+
 - ``refenergy_update_scheme``: choose a scheme for updating :math:`E_\text{ref}` used in calculating :math:`E_\text{trial}`.
   'unlimited_history' uses unweighted average of :math:`E_\text{pop\_avg}` of all the steps collected post warm-up.
   'limited_history' uses weighted average of :math:`E_\text{pop\_avg}` of the latest at maximum
   min(1, int(1.0 / (feedback * tau))) steps collected post warm-up. Default 'unlimited_history'.
+
+- ``debug_disable_branching=yes`` skips resampling/branching. This is useful for debugging purposes and performance profiling but note that the results will be incorrect.
 
 .. code-block:: xml
   :caption: The following is an example of a minimal DMC section using the batched ``dmc`` driver
@@ -1279,7 +1332,7 @@ Main input parameters are given in :numref:`table9`, additional in :numref:`tabl
 Parameters:
 
 .. _table9:
-.. table::
+.. table:: Main DMC input parameters.
 
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | **Name**                       | **Datatype** | **Values**              | **Default** | **Description**                               |
@@ -1294,6 +1347,10 @@ Parameters:
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``timestep``                   | real         | :math:`> 0`             | 0.1         | Time step for each electron move              |
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
+  | ``drift_modifier``             | string       | UNR                     | UNR         | Drift modification scheme                     |
+  +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
+  | ``drift_UNR_a``                | real         | :math:`> 0`             | 1.0         | Parameter :math:`a` of the UNR drift modifier |
+  +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``nonlocalmoves``              | string       | yes, no, v0, v1, v3     | no          | Run with T-moves                              |
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
   | ``branching_cutoff_scheme``    |              |                         |             |                                               |
@@ -1307,10 +1364,8 @@ Parameters:
   | ``debug_checks``               | text         | see additional info     | dep.        | Turn on/off additional recompute and checks   |
   +--------------------------------+--------------+-------------------------+-------------+-----------------------------------------------+
 
-.. centered:: Table 9 Main DMC input parameters.
-
 .. _table10:
-.. table::
+.. table:: Additional DMC input parameters.
 
   +-----------------------------+--------------+-------------------------+-------------+-----------------------------------------+
   | **Name**                    | **Datatype** | **Values**              | **Default** | **Description**                         |
@@ -1347,8 +1402,6 @@ Parameters:
   |                             |              |                         |             | without correctness guarantee           |
   +-----------------------------+--------------+-------------------------+-------------+-----------------------------------------+
 
-.. centered:: Table 10 Additional DMC input parameters.
-
 Additional information:
 
 -  ``targetwalkers``: A DMC run can be considered a restart run or a new
@@ -1372,6 +1425,10 @@ Additional information:
    extrapolate to the infinite time step limit. A good range of time
    steps in which to perform time step extrapolation will typically have
    a minimum of 99% acceptance probability for each step.
+
+-  ``drift_modifier``: See details in :ref:`vmc_batch`.
+
+-  ``drift_UNR_a``: See details in :ref:`vmc_batch`.
 
 -  ``checkproperties``: When using a particle-by-particle driver, this
    variable specifies how often to reset all the variables kept in the
